@@ -8,9 +8,7 @@ import psycopg2
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-# ============================================================================
-# CONFIGURAÇÕES DE AMBIENTE (AWS S3 E AMAZON RDS POSTGRESQL)
-# ============================================================================
+# CONFIGURAÇÕES DE AMBIENTE (S3 E RDS)
 AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
 S3_BUCKET = os.getenv("S3_BUCKET", "seu-bucket-lapd")
 RAW_KEY = os.getenv("RAW_KEY", "raw/Crime_Data_from_2020_to_Present.csv")
@@ -22,7 +20,7 @@ DB_CONFIG = {
     "dbname": os.getenv("DB_NAME", "lapd_datamart"),
     "user": os.getenv("DB_USER", "postgres"),
     "password": os.getenv("DB_PASSWORD", "sua-senha-segura"),
-    "sslmode": "require",  # Exige criptografia SSL/TLS em trânsito
+    "sslmode": "require",  # SSL/TLS 
 }
 
 MESES_PT = {
@@ -37,9 +35,7 @@ DIAS_SEMANA_PT = {
 }
 
 
-# ============================================================================
-# FUNÇÕES AUXILIARES DE BANCO DE DADOS E AMAZON S3
-# ============================================================================
+# FUNÇÕES AUXILIARES DE BANCO DE DADOS E S3
 def clean_text(series: pd.Series, default: str = "NAO INFORMADO", max_len: int | None = None) -> pd.Series:
     """Padroniza strings removendo espaços múltiplos, quebras de linha e tabulações."""
     cleaned = (
@@ -88,9 +84,7 @@ def save_parquet_to_s3(s3_client, df_table: pd.DataFrame, bucket: str, key: str)
     s3_client.put_object(Bucket=bucket, Key=key, Body=out_buffer.getvalue())
 
 
-# ============================================================================
-# ETAPA 1: EXTRAÇÃO EM FLUXO DO AMAZON S3
-# ============================================================================
+# 1: EXTRAÇÃO
 def extract_from_s3(s3_client, bucket: str, key: str) -> pd.DataFrame:
     print(f"[1/4] Lendo arquivo bruto s3://{bucket}/{key}...")
     obj = s3_client.get_object(Bucket=bucket, Key=key)
@@ -99,9 +93,7 @@ def extract_from_s3(s3_client, bucket: str, key: str) -> pd.DataFrame:
     return df
 
 
-# ============================================================================
-# ETAPA 2: TRANSFORMAÇÃO E SANEAMENTO VETORIZADO
-# ============================================================================
+# ETAPA 2: TRANSFORMAÇÃO
 def transform_data(df: pd.DataFrame) -> pd.DataFrame:
     print("[2/4] Aplicando regras de saneamento e modelagem dimensional...")
 
@@ -187,9 +179,7 @@ def transform_data(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-# ============================================================================
-# ETAPA 3 E 4: CARGA NO RDS POSTGRESQL E EXPORTAÇÃO PARQUET NO S3
-# ============================================================================
+# 3 E 4: CARGA NO RDS E EXPORTAÇÃO PARQUET NO S3
 def load_and_export(df: pd.DataFrame, s3_client) -> None:
     print("[3/4] Conectando ao Amazon RDS PostgreSQL (SSL/TLS) e iniciando carga...")
     conn = psycopg2.connect(**DB_CONFIG)
@@ -275,7 +265,7 @@ def load_and_export(df: pd.DataFrame, s3_client) -> None:
         bulk_load_postgres(conn, df_fato, "fato_ocorrencias", cols_fato)
         print(f"      fato_ocorrencias carregada: {len(df_fato):,} registros (0 chaves órfãs)")
 
-        # 5. Exportação das 5 tabelas curadas para Apache Parquet no Amazon S3 (/processed)
+        # 5. Exportação das 5 tabelas curadas para Parquet no S3 (/processed)
         print(f"[4/4] Persistindo tabelas em formato Apache Parquet em s3://{S3_BUCKET}/{PROCESSED_PREFIX}/...")
         df_fato_parquet = df_fato[cols_fato].copy()
         df_fato_parquet.insert(0, "sk_ocorrencia", np.arange(1, len(df_fato_parquet) + 1, dtype=np.int64))
@@ -297,9 +287,7 @@ def load_and_export(df: pd.DataFrame, s3_client) -> None:
         conn.close()
 
 
-# ============================================================================
-# PONTO DE ENTRADA DO PIPELINE
-# ============================================================================
+# Main
 def main() -> None:
     inicio = time.time()
     s3_client = boto3.client("s3", region_name=AWS_REGION)
